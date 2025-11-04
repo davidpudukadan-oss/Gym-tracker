@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="description" content="Track your gym workouts, progress, and fitness journey">
+<meta name="theme-color" content="#00ffff">
+<title>Gym Tracker</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/png" href="./icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Gym Tracker">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<style>
+body{margin:0;font-family:'Segoe UI',sans-serif;background:#0b0c10;color:#fff;overflow-x:hidden}
+#splash{position:fixed;top:0;left:0;width:100%;height:100%;background:linear-gradient(180deg,#000,#0a2a4a);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:10;transition:transform 1s ease-in-out}
+#splash h1{font-size:2.2em;color:#00ffff;margin:10px 0}
+#splash h2{font-size:1.1em;color:#ffa500;margin:0 0 20px 0;font-weight:400}
+#splash p{font-size:.9em;color:#ccc}
+#main{display:none;padding:20px}
+.container{max-width:600px;margin:auto}
+button,select,input,textarea{width:100%;margin:6px 0;padding:10px;border:none;border-radius:6px;background:#1a1a1a;color:#fff;font-size:16px}
+button{background:#00ffff;color:#000;font-weight:600;cursor:pointer}
+button:hover{background:#00ced1}
+textarea{min-height:60px}
+.exercise{margin-bottom:10px}
+#checkmark{display:none;position:fixed;top:45%;left:50%;transform:translate(-50%,-50%);font-size:3em;color:#00ffff;animation:glow .8s ease}
+@keyframes glow{0%{opacity:0;transform:scale(.5) translate(-50%,-50%)}50%{opacity:1;transform:scale(1.2) translate(-50%,-50%)}100%{opacity:0;transform:scale(1) translate(-50%,-50%)}}
+#menuBtn{position:fixed;top:15px;left:15px;background:none;border:none;color:#00ffff;font-size:1.8em;z-index:11}
+#sidebar{position:fixed;top:0;left:-250px;width:230px;height:100%;background:#101010;transition:left .4s ease;z-index:12;padding:20px;display:flex;flex-direction:column}
+#sidebar a{color:#00ffff;text-decoration:none;padding:10px 0;font-size:17px}
+#sidebar a:hover{color:#ffa500}
+.overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.6);display:none;z-index:11}
+#chartContainer{display:none;padding:20px}
+canvas{width:100%!important;height:300px!important}
+</style>
+</head>
+<body>
+<div id="splash">
+<img src="https://img.icons8.com/fluency/96/ffffff/dumbbell.png" width="80" height="80">
+<h1>Gym Tracker</h1>
+<h2>David</h2>
+<p>"Consistency Builds Strength"</p>
+</div>
+
+<button id="menuBtn">☰</button>
+<div id="sidebar">
+<a href="#" onclick="showSection('main')">🏋️ Workout</a>
+<a href="#" onclick="viewProgress()">📆 View Progress</a>
+<a href="#" onclick="showChart()">📈 Show Chart</a>
+<a href="#" onclick="exportCSV()">⬇️ Export CSV</a>
+<a href="#" onclick="showHelp()">🆘 Help / How to Use</a>
+<a href="#" onclick="showAbout()">ℹ️ About</a>
+</div>
+<div class="overlay" id="overlay" onclick="closeMenu()"></div>
+
+<div id="main" class="container">
+<h2 id="dayTitle"></h2>
+<div id="exerciseList"></div>
+<button onclick="saveData()">💾 Save Progress</button>
+<button onclick="clearDay()">🔄 Clear Day</button>
+</div>
+
+<div id="checkmark">✅</div>
+<div id="chartContainer" class="container"><canvas id="myChart"></canvas><button onclick="showSection('main')">⬅ Back</button></div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+// Register Service Worker for PWA
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js')
+      .then(registration => console.log('Service Worker registered:', registration))
+      .catch(error => console.log('Service Worker registration failed:', error));
+  });
+}
+
+const workouts={
+ Monday:["Bench Press","Lat Pulldown","Shoulder Press","Seated Row","Biceps Curl","Triceps Pushdown"],
+ Tuesday:["Treadmill","Cycling","Rowing"],
+ Wednesday:["Squats","Leg Press","Romanian Deadlift","Lunges","Calf Raises"],
+ Thursday:["Treadmill Intervals","Bike Sprints","Rowing"],
+ Friday:["Dumbbell Row","Pull-Up/Pulldown","Face Pull","Curls","Dips","Plank"],
+ Saturday:["Cycling","Core Circuit","Stretching"],
+ Sunday:[]
+};
+const focusMap={
+ Monday:"Upper Body Strength & Tone",Tuesday:"Cardio (Endurance)",
+ Wednesday:"Lower Body Strength",Thursday:"Cardio (HIIT)",
+ Friday:"Back, Arms & Core",Saturday:"Cardio + Mobility",Sunday:"Rest / Recovery"
+};
+let currentDay;
+function haptic(){if(navigator.vibrate)navigator.vibrate(40);let a=new AudioContext();let o=a.createOscillator();o.frequency.value=300;o.connect(a.destination);o.start();o.stop(a.currentTime+.05);}
+function showTick(){const c=document.getElementById("checkmark");c.style.display="block";setTimeout(()=>c.style.display="none",800);}
+function slideUp(){document.getElementById("splash").style.transform="translateY(-100%)";setTimeout(()=>{document.getElementById("splash").style.display="none";document.getElementById("main").style.display="block";loadDay();},1000);}
+window.onload=()=>{setTimeout(slideUp,800);}
+function toggleMenu(){const s=document.getElementById("sidebar");const o=document.getElementById("overlay");if(s.style.left==="0px"){s.style.left="-250px";o.style.display="none";}else{s.style.left="0";o.style.display="block";}}
+document.getElementById("menuBtn").onclick=toggleMenu;
+function closeMenu(){document.getElementById("sidebar").style.left="-250px";document.getElementById("overlay").style.display="none";}
+function loadDay(){
+ const d=new Date();
+ const days=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+ currentDay=days[d.getDay()];
+ document.getElementById("dayTitle").innerText=currentDay+" – "+focusMap[currentDay];
+ const list=document.getElementById("exerciseList");
+ list.innerHTML="";
+ if(currentDay==="Sunday"){list.innerHTML='<textarea id="notes" placeholder="Notes / Reflections"></textarea>';loadSaved(currentDay);return;}
+ workouts[currentDay].forEach(ex=>{
+  let div=document.createElement("div");
+  div.className="exercise";
+  div.innerHTML=`<strong>${ex}</strong><br>
+   Weight (kg): <input type="number" id="${currentDay}_${ex}_w"><br>
+   Reps: <input type="number" id="${currentDay}_${ex}_r"><br>
+   Sets: <input type="number" id="${currentDay}_${ex}_s"><br>`;
+  list.appendChild(div);
+ });
+ let notes=document.createElement("textarea");
+ notes.id="notes";notes.placeholder="Notes / Reflections";list.appendChild(notes);
+ loadSaved(currentDay);
+}
+function saveData(){
+ const day=currentDay;const data={date:new Date().toLocaleDateString()};document.querySelectorAll("#exerciseList input,#exerciseList textarea").forEach(i=>data[i.id]=i.value);
+ localStorage.setItem(day,JSON.stringify(data));
+ let all=JSON.parse(localStorage.getItem("log")||"[]");all.push(data);localStorage.setItem("log",JSON.stringify(all));
+ haptic();showTick();alert("Progress saved for "+day+" ✅");
+}
+function loadSaved(day){
+ const data=JSON.parse(localStorage.getItem(day));if(!data)return;
+ for(const k in data){let e=document.getElementById(k);if(e)e.value=data[k];}
+}
+function clearDay(){
+ localStorage.removeItem(currentDay);loadDay();haptic();alert("Cleared "+currentDay);
+}
+function showSection(id){
+ document.getElementById("main").style.display="none";
+ document.getElementById("chartContainer").style.display="none";
+ if(id==="main"){document.getElementById("main").style.display="block";loadDay();}
+ closeMenu();
+}
+function viewProgress(){
+ closeMenu();
+ let data=JSON.parse(localStorage.getItem("log")||"[]");
+ if(!data.length){alert("No saved data yet.");return;}
+ let txt="";data.forEach((d,i)=>{txt+=`${i+1}. ${d.date} - ${Object.keys(d).length-1} entries\n`;});
+ alert("Saved sessions:\n"+txt);
+}
+function showChart(){
+ closeMenu();
+ const ex=prompt("Enter Exercise Name exactly as listed (e.g. Bench Press):");
+ if(!ex)return;
+ const data=JSON.parse(localStorage.getItem("log")||"[]");
+ let labels=[],weights=[],reps=[];
+ data.forEach(d=>{for(let k in d){if(k.includes(ex+"_w")){labels.push(d.date);weights.push(d[k]||0);}if(k.includes(ex+"_r")){reps.push(d[k]||0);}}});
+ if(!labels.length){alert("No data for "+ex);return;}
+ document.getElementById("main").style.display="none";
+ document.getElementById("chartContainer").style.display="block";
+ new Chart(document.getElementById("myChart"),{
+  type:"line",
+  data:{labels:labels,datasets:[
+   {label:"Weight",data:weights,borderColor:"#00ffff",tension:.4},
+   {label:"Reps",data:reps,borderColor:"#ffa500",tension:.4}
+  ]},
+  options:{responsive:true,plugins:{legend:{labels:{color:"#fff"}}},scales:{x:{ticks:{color:"#fff"}},y:{ticks:{color:"#fff"}}}}
+ });
+}
+function exportCSV(){
+ const data=JSON.parse(localStorage.getItem("log")||"[]");if(!data.length){alert("No data to export.");return;}
+ let rows=[];data.forEach(d=>rows.push(Object.values(d).join(",")));
+ let blob=new Blob([rows.join("\n")],{type:"text/csv"});let url=URL.createObjectURL(blob);
+ let a=document.createElement("a");a.href=url;a.download="gym_log.csv";a.click();URL.revokeObjectURL(url);
+}function showHelp(){
+ closeMenu();
+ alert("💡 QUICK HELP:\n• Use Save Progress after entry (auto-saves offline)\n• View Progress lists all sessions\n• Show Chart plots Weight/Reps trends\n• Export CSV backs up your data\n• About → Reset clears all data");
+}
+function showAbout(){
+ closeMenu();
+ if(confirm("Gym Tracker\nCreated for David\n\nReset all data?")){localStorage.clear();alert("All data cleared.");}
+}
+</script>
+</body>
+</html>
